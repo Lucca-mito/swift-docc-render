@@ -33,7 +33,9 @@ for language in js-or-scss dist-js-or-css markup markdown; do
   reader=head
   case "$language" in
       js-or-scss)
-        exceptions=( -path "./dist/*" -o -path "./docs/*" )
+        # The template's custom script is intentionally empty, so that the renderer can tell that
+        # there's no custom script to run.
+        exceptions=( -path "./dist/*" -o -path "./docs/*" -o -path "./app/public/custom-scripts/custom.js" )
         matching_files=( -name '*.js' -o -name '*.scss' )
         cat > "$tmp" <<"EOF"
 /**
