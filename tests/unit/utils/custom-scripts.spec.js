@@ -12,6 +12,8 @@ let runCustomScriptsForNewContent;
 
 let fetchMock;
 
+const pageIdentifierUrl = 'doc://org.swift.example/documentation/Example';
+
 // Spy on document.head.appendChild to check which script elements are added, even after they're
 // removed again.
 const appendChildSpy = jest.spyOn(document.head, 'appendChild');
@@ -52,12 +54,14 @@ function flushPromises() {
 /**
  * Runs the custom scripts for new content, simulating the added script element loading, since
  * jsdom doesn't load scripts.
- * @param {string} eventType The event to dispatch on the added script element.
+ * @param {object} [options]
+ * @param {string} [options.eventType] The event to dispatch on the added script element.
+ * @param {string} [options.url] The identifier of the page with the new content.
  * @returns {Promise<void>}
  */
-async function runForNewContent(eventType = 'load') {
+async function runForNewContent({ eventType = 'load', url = pageIdentifierUrl } = {}) {
   const scriptElementCount = addedScriptElements().length;
-  const promise = runCustomScriptsForNewContent();
+  const promise = runCustomScriptsForNewContent(url);
   await flushPromises();
   addedScriptElements().slice(scriptElementCount).forEach((element) => {
     element.dispatchEvent(new Event(eventType));
@@ -84,11 +88,11 @@ describe('custom-scripts', () => {
 
       await runForNewContent();
 
-      expect(fetchMock).toHaveBeenCalledWith('http://localhost/custom-scripts/custom.js');
+      expect(fetchMock).toHaveBeenCalledWith('http://localhost/custom-scripts/org.swift.example/custom.js');
       const [scriptElement] = addedScriptElements();
       expect(addedScriptElements()).toHaveLength(1);
       expect(scriptElement.type).toBe('module');
-      expect(scriptElement.src).toBe('http://localhost/custom-scripts/custom.js');
+      expect(scriptElement.src).toBe('http://localhost/custom-scripts/org.swift.example/custom.js');
     });
 
     it('runs custom.js again from a new URL for each new content', async () => {
@@ -100,12 +104,50 @@ describe('custom-scripts', () => {
 
       // The browser runs a module only once per URL.
       expect(addedScriptElements().map(element => element.src)).toEqual([
-        'http://localhost/custom-scripts/custom.js',
-        'http://localhost/custom-scripts/custom.js?run=1',
-        'http://localhost/custom-scripts/custom.js?run=2',
+        'http://localhost/custom-scripts/org.swift.example/custom.js',
+        'http://localhost/custom-scripts/org.swift.example/custom.js?run=1',
+        'http://localhost/custom-scripts/org.swift.example/custom.js?run=2',
       ]);
       // custom.js is only fetched once to check whether it has any code.
       expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('only runs the custom.js of the archive that the page belongs to', async () => {
+      const otherUrl = 'doc://org.swift.other/tutorials/Other';
+      setCustomScriptsEntryPointResponse({ text: 'console.log("hello");' });
+
+      await runForNewContent();
+      await runForNewContent({ url: otherUrl });
+      await runForNewContent();
+      await runForNewContent({ url: otherUrl });
+
+      expect(addedScriptElements().map(element => element.src)).toEqual([
+        'http://localhost/custom-scripts/org.swift.example/custom.js',
+        'http://localhost/custom-scripts/org.swift.other/custom.js',
+        'http://localhost/custom-scripts/org.swift.example/custom.js?run=1',
+        'http://localhost/custom-scripts/org.swift.other/custom.js?run=1',
+      ]);
+      // Each archive's custom.js is only fetched once.
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it('supports percent-encoded archive identifiers', async () => {
+      setCustomScriptsEntryPointResponse({ text: 'console.log("hello");' });
+
+      await runForNewContent({ url: 'doc://My%20Docs/documentation/Example' });
+
+      expect(addedScriptElements().map(element => element.src)).toEqual([
+        'http://localhost/custom-scripts/My%20Docs/custom.js',
+      ]);
+    });
+
+    it('does nothing if the page has no archive identifier', async () => {
+      setCustomScriptsEntryPointResponse({ text: 'console.log("hello");' });
+
+      await runForNewContent({ url: null });
+
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(addedScriptElements()).toHaveLength(0);
     });
 
     it('removes the script element once the script has run', async () => {
@@ -120,8 +162,8 @@ describe('custom-scripts', () => {
     it('rejects and removes the script element if the script fails to load', async () => {
       setCustomScriptsEntryPointResponse({ text: 'console.log("hello");' });
 
-      await expect(runForNewContent('error')).rejects.toThrow(
-        'Failed to load http://localhost/custom-scripts/custom.js.',
+      await expect(runForNewContent({ eventType: 'error' })).rejects.toThrow(
+        'Failed to load http://localhost/custom-scripts/org.swift.example/custom.js.',
       );
       expect(document.head.querySelector('script')).toBeNull();
     });
@@ -147,7 +189,7 @@ describe('custom-scripts', () => {
     it('fetches custom.js again after a failed fetch', async () => {
       window.fetch = jest.fn().mockRejectedValue(new Error('Network error'));
 
-      await expect(runCustomScriptsForNewContent()).rejects.toThrow('Network error');
+      await expect(runCustomScriptsForNewContent(pageIdentifierUrl)).rejects.toThrow('Network error');
 
       setCustomScriptsEntryPointResponse({ text: 'console.log("hello");' });
       await runForNewContent();

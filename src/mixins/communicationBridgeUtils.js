@@ -45,7 +45,7 @@ export default {
 
       // Run custom scripts if the topic data is in the DOM
       if (this.topicData) {
-        runCustomScriptsForNewContent().catch((error) => {
+        runCustomScriptsForNewContent(this.topicData.identifier?.url).catch((error) => {
           console.error('Failed to run custom scripts:', error);
         });
       }

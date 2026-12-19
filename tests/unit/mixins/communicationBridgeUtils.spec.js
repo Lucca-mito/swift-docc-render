@@ -41,9 +41,11 @@ describe('communicationBridgeUtils', () => {
     });
 
     it('runs custom scripts for the new content', () => {
-      const wrapper = createWrapper({ foo: 'bar' });
+      const url = 'doc://org.swift.example/documentation/Example';
+      const wrapper = createWrapper({ identifier: { url } });
       wrapper.vm.newContentMounted();
       expect(runCustomScriptsForNewContent).toHaveBeenCalledTimes(1);
+      expect(runCustomScriptsForNewContent).toHaveBeenCalledWith(url);
     });
 
     it('does not run custom scripts before there is any content', () => {
